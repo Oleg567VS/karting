@@ -1,0 +1,288 @@
+"""Страница бронирования — CustomTkinter."""
+
+import customtkinter as ctk
+from tkinter import messagebox
+from datetime import datetime
+
+from config import TARIFFS
+from pages.base_page import BasePage, FG, FG_ALT, BORDER, TEXT, TEXT_MUTED, ACCENT, ACCENT_HOVER, SUCCESS
+from utils import CalendarPopup, get_available_times
+import database as db
+
+
+class BookingPage(BasePage):
+    def __init__(self, parent, app):
+        super().__init__(parent, app, "📅  Бронирование")
+        self.selected_branch = None
+        self.time_var = ctk.StringVar(value="10:00")
+        self._build_form()
+
+    def _build_form(self):
+        self.clear()
+        cx = self.scroll
+        branches = self.app.get_branches()
+
+        card = ctk.CTkFrame(cx, fg_color=FG, corner_radius=16,
+                            border_width=1, border_color=BORDER)
+        card.pack(fill="x", padx=24, pady=14)
+
+        # Филиал
+        ctk.CTkLabel(card, text="📍  Филиал", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_MUTED).pack(anchor="w", padx=20, pady=(14, 4))
+
+        branch_names = [b["name"] for b in branches]
+        self.branch_var = ctk.StringVar(value=self.selected_branch["name"] if self.selected_branch else branch_names[0])
+        ctk.CTkOptionMenu(card, variable=self.branch_var, values=branch_names,
+                          font=ctk.CTkFont(size=13), height=42, corner_radius=10,
+                          fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
+                          text_color=TEXT, dropdown_fg_color=FG,
+                          command=lambda *_: self._on_branch_change()).pack(fill="x", padx=20, pady=(0, 14))
+        self.branch_var.trace_add("write", lambda *_: self._on_branch_change())
+
+        # Тарифы
+        ctk.CTkLabel(card, text="🏷️  Тариф", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_MUTED).pack(anchor="w", padx=20, pady=(0, 6))
+
+        self.tariff_var = ctk.StringVar(value="ordinary")
+        self.tariff_cards = {}
+        tariff_row = ctk.CTkFrame(card, fg_color="transparent")
+        tariff_row.pack(fill="x", padx=20, pady=4)
+
+        for key, t in TARIFFS.items():
+            frame = ctk.CTkFrame(tariff_row, fg_color=FG_ALT, corner_radius=12, border_width=2,
+                                 border_color=ACCENT if key == "ordinary" else BORDER)
+            frame.pack(side="left", fill="x", expand=True, padx=4)
+            self.tariff_cards[key] = frame
+            self._update_tariff_card(frame, key, t)
+            frame.bind("<Button-1>", lambda e, k=key: self._select_tariff(k))
+            for child in frame.winfo_children():
+                child.bind("<Button-1>", lambda e, k=key: self._select_tariff(k))
+
+        # Дата
+        ctk.CTkLabel(card, text="📅  Дата", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_MUTED).pack(anchor="w", padx=20, pady=(12, 4))
+        date_row = ctk.CTkFrame(card, fg_color="transparent")
+        date_row.pack(fill="x", padx=20, pady=(0, 12))
+
+        self.date_entry = ctk.CTkEntry(date_row, font=ctk.CTkFont(size=13), height=42, corner_radius=10,
+                                       fg_color=FG_ALT, text_color=TEXT, border_width=0)
+        self.date_entry.pack(side="left", fill="x", expand=True)
+        self.date_entry.insert(0, datetime.now().strftime("%d.%m.%Y"))
+
+        cal_btn = ctk.CTkButton(date_row, text="📅", font=ctk.CTkFont(size=20),
+                                fg_color=FG_ALT, hover_color=ACCENT_HOVER, text_color=ACCENT,
+                                width=44, height=42, corner_radius=10,
+                                command=self._show_calendar)
+        cal_btn.pack(side="right", padx=(6, 0))
+
+        # Время
+        ctk.CTkLabel(card, text="🕒  Время", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_MUTED).pack(anchor="w", padx=20, pady=(0, 4))
+        self.time_frame = ctk.CTkFrame(card, fg_color="transparent")
+        self.time_frame.pack(fill="x", padx=20, pady=(0, 12))
+        self._build_time_menu()
+
+        # Длительность
+        ctk.CTkLabel(card, text="⏱️  Длительность", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_MUTED).pack(anchor="w", padx=20, pady=(0, 4))
+        durations = ["10 мин", "20 мин", "30 мин", "45 мин", "60 мин"]
+        self.duration_var = ctk.StringVar(value="10 мин")
+        ctk.CTkOptionMenu(card, variable=self.duration_var, values=durations,
+                          font=ctk.CTkFont(size=13), height=42, corner_radius=10,
+                          fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
+                          text_color=TEXT, dropdown_fg_color=FG).pack(
+            fill="x", padx=20, pady=(0, 14))
+
+        # Участники
+        self.people_frame = ctk.CTkFrame(card, fg_color="transparent")
+        ctk.CTkLabel(self.people_frame, text="👥  Участники", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_MUTED).pack(anchor="w")
+        self.people_var = ctk.StringVar(value="1")
+        pvals = [str(i) for i in range(1, 21)]
+        ctk.CTkOptionMenu(self.people_frame, variable=self.people_var, values=pvals,
+                          font=ctk.CTkFont(size=13), height=38, corner_radius=10,
+                          fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
+                          text_color=TEXT, dropdown_fg_color=FG,
+                          command=lambda *_: self._on_people_changed()).pack(fill="x", pady=(4, 0))
+
+        # Взрослые
+        self.adults_frame = ctk.CTkFrame(card, fg_color="transparent")
+        ctk.CTkLabel(self.adults_frame, text="👨‍👩‍👧  Взрослые", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=ACCENT).pack(anchor="w")
+        self.adults_count_var = ctk.StringVar(value="0")
+        avals = [str(i) for i in range(0, 6)]
+        arow = ctk.CTkFrame(self.adults_frame, fg_color="transparent")
+        arow.pack(fill="x", pady=(4, 0))
+        ctk.CTkLabel(arow, text="Кол-во:", font=ctk.CTkFont(size=11),
+                     text_color=TEXT_MUTED).pack(side="left", padx=(0, 8))
+        ctk.CTkOptionMenu(arow, variable=self.adults_count_var, values=avals,
+                          font=ctk.CTkFont(size=12), height=36, corner_radius=8, width=80,
+                          fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
+                          text_color=TEXT, dropdown_fg_color=FG,
+                          command=lambda *_: self._on_people_changed()).pack(side="left")
+        self.adults_price_label = ctk.CTkLabel(arow, text="", font=ctk.CTkFont(size=10),
+                                                text_color=TEXT_MUTED)
+        self.adults_price_label.pack(side="left", padx=(10, 0))
+
+        # Итого
+        self.total_label = ctk.CTkLabel(card, text="Итого: 0 ₽",
+                                        font=ctk.CTkFont(size=18, weight="bold"),
+                                        text_color=SUCCESS)
+        self.total_label.pack(pady=(14, 10))
+
+        ctk.CTkButton(card, text="🏎️  Забронировать",
+                      font=ctk.CTkFont(size=14, weight="bold"),
+                      fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      text_color="#fff", height=48, corner_radius=12,
+                      command=self._book).pack(fill="x", padx=20, pady=(0, 18))
+
+        self._on_branch_change()
+
+    def _build_time_menu(self):
+        for w in self.time_frame.winfo_children():
+            w.destroy()
+        times = get_available_times(self.date_entry.get().strip())
+        if not times:
+            self.time_var = ctk.StringVar(value="Нет доступных")
+            ctk.CTkOptionMenu(self.time_frame, variable=self.time_var, values=["Нет доступных"],
+                              font=ctk.CTkFont(size=13), height=42, corner_radius=10,
+                              fg_color=FG_ALT, button_color=ACCENT,
+                              text_color=TEXT, dropdown_fg_color=FG).pack(fill="x")
+            return
+        if self.time_var.get() not in times:
+            self.time_var.set(times[0])
+        ctk.CTkOptionMenu(self.time_frame, variable=self.time_var, values=times,
+                          font=ctk.CTkFont(size=13), height=42, corner_radius=10,
+                          fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
+                          text_color=TEXT, dropdown_fg_color=FG).pack(fill="x")
+
+    def _show_calendar(self):
+        def on_select(ds):
+            self.date_entry.delete(0, "end")
+            self.date_entry.insert(0, ds)
+            self._build_time_menu()
+        CalendarPopup(self.date_entry, on_select).show()
+
+    def _update_tariff_card(self, card, key, t):
+        for w in card.winfo_children():
+            w.destroy()
+        branch = self._get_current_branch()
+        if not branch:
+            return
+        pk = {"ordinary": "price_ordinary", "children": "price_children", "team": "price_team"}[key]
+        unit_price = branch.get(pk, 0)
+        bc = ACCENT if self.tariff_var.get() == key else BORDER
+        card.configure(border_color=bc)
+        ctk.CTkLabel(card, text=f"{t['icon']} {t['name']}", font=ctk.CTkFont(size=11, weight="bold"),
+                     text_color=ACCENT).pack(pady=(6, 0))
+        ctk.CTkLabel(card, text=f"{unit_price} ₽", font=ctk.CTkFont(size=14, weight="bold"),
+                     text_color=TEXT).pack(pady=(2, 8))
+
+    def _get_current_branch(self):
+        name = self.branch_var.get()
+        for b in self.app.get_branches():
+            if b["name"] == name:
+                return b
+        return None
+
+    def _on_branch_change(self, *_):
+        branch = self._get_current_branch()
+        if branch:
+            self.selected_branch = branch
+            for k, t in TARIFFS.items():
+                self._update_tariff_card(self.tariff_cards[k], k, t)
+            self._update_total()
+
+    def _on_people_changed(self):
+        """Обновить отображение и итог при изменении кол-ва людей."""
+        self._update_visibility()
+
+    def _select_tariff(self, key):
+        self.tariff_var.set(key)
+        for k, t in TARIFFS.items():
+            self._update_tariff_card(self.tariff_cards[k], k, t)
+        self._update_visibility()
+        self._update_total()
+
+    def _update_visibility(self):
+        tariff = self.tariff_var.get()
+        people = int(self.people_var.get())
+        if tariff in ("team", "children"):
+            self.people_frame.pack(fill="x", pady=(0, 10))
+            if tariff == "team" and people < 5:
+                self.people_var.set("5")
+        else:
+            self.people_frame.pack_forget()
+            self.people_var.set("1")
+        if tariff == "children":
+            self.adults_frame.pack(fill="x", pady=(0, 8))
+            br = self._get_current_branch()
+            if br:
+                self.adults_price_label.configure(text=f"{br['price_adult_accompany']} ₽ / 10мин")
+        else:
+            self.adults_frame.pack_forget()
+            self.adults_count_var.set("0")
+        self._update_total()
+
+    def _update_total(self):
+        br = self._get_current_branch()
+        if not br:
+            self.total_label.configure(text="Итого: 0 ₽")
+            return
+        t = self.tariff_var.get()
+        p = int(self.people_var.get())
+        a = int(self.adults_count_var.get())
+        if t == "ordinary":
+            total = p * br["price_ordinary"]
+        elif t == "children":
+            total = p * br["price_children"] + a * br["price_adult_accompany"]
+        elif t == "team":
+            total = p * br["price_team"]
+        else:
+            total = 0
+        self.total_label.configure(text=f"Итого: {total} ₽")
+
+    def _book(self):
+        if not self.app.current_user:
+            messagebox.showwarning("Авторизация", "Войдите в систему")
+            self.app.show_page("login")
+            return
+        date = self.date_entry.get().strip()
+        try:
+            datetime.strptime(date, "%d.%m.%Y")
+        except ValueError:
+            messagebox.showerror("Ошибка", "Дата: ДД.ММ.ГГГГ")
+            return
+        br = self._get_current_branch()
+        if not br:
+            messagebox.showerror("Ошибка", "Выберите филиал")
+            return
+        tariff = self.tariff_var.get()
+        people = int(self.people_var.get())
+        adults = int(self.adults_count_var.get())
+        if tariff == "team" and people < 5:
+            messagebox.showwarning("Ошибка", "Минимум 5 участников")
+            return
+        time_val = self.time_var.get()
+        if "Нет" in time_val:
+            messagebox.showwarning("Ошибка", "Нет доступных слотов")
+            return
+        if tariff == "ordinary":
+            total = people * br["price_ordinary"]
+        elif tariff == "children":
+            total = people * br["price_children"] + adults * br["price_adult_accompany"]
+        elif tariff == "team":
+            total = people * br["price_team"]
+        else:
+            total = 0
+        bid = db.create_booking(
+            user_id=self.app.current_user["id"], branch_id=br["id"], branch_name=br["name"],
+            date=date, time=time_val, duration=self.duration_var.get(),
+            tariff=tariff, people_count=people, adults_count=adults, total_price=total)
+        ai = f"\nВзрослые: {adults}" if tariff == "children" and adults > 0 else ""
+        pi = f"\nУчастников: {people}" if tariff != "ordinary" else ""
+        messagebox.showinfo("🏎️  Успех",
+            f"Бронирование #{bid}!\n\nТариф: {TARIFFS[tariff]['name']}{pi}{ai}\n"
+            f"Филиал: {br['name']}\nДата: {date}\nВремя: {time_val}\n"
+            f"Длительность: {self.duration_var.get()}\nИтого: {total} ₽")
+        self.app.show_page("my_bookings")

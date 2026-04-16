@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 *)",
+      "Bash(pkill *)",
+      "Bash(rm *)",
+      "Bash(mkdir *)",
+      "Bash(pip3 install *)",
+      "Bash(pip3 uninstall *)",
+      "Bash(find *)"
+    ]
+  },
+  "$version": 3
+}
