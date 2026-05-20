@@ -80,12 +80,12 @@ class CalendarPopup:
 
     def _build(self):
         # Шапка
-        header = ctk.CTkFrame(self.top, fg_color="#7c3aed", corner_radius=10)
+        header = ctk.CTkFrame(self.top, fg_color="#f59e0b", corner_radius=10)
         header.pack(fill="x", padx=4, pady=4)
 
         ctk.CTkButton(header, text="◀", font=ctk.CTkFont(size=12, weight="bold"),
-                      fg_color="#7c3aed", hover_color="#8b5cf6", text_color="#fff",
-                      width=30, height=30, corner_radius=8, border_width=0, border_color="#7c3aed",
+                      fg_color="#f59e0b", hover_color="#d97706", text_color="#fff",
+                      width=30, height=30, corner_radius=8, border_width=0, border_color="#f59e0b",
                       command=self._prev).pack(side="left")
 
         self.month_label = ctk.CTkLabel(header, text="",
@@ -94,13 +94,13 @@ class CalendarPopup:
         self.month_label.pack(side="left", expand=True)
 
         ctk.CTkButton(header, text="✕", font=ctk.CTkFont(size=13, weight="bold"),
-                      fg_color="#7c3aed", hover_color="#ef4444", text_color="#fff",
-                      width=30, height=30, corner_radius=8, border_width=0, border_color="#7c3aed",
+                      fg_color="#f59e0b", hover_color="#ef4444", text_color="#fff",
+                      width=30, height=30, corner_radius=8, border_width=0, border_color="#f59e0b",
                       command=self.top.destroy).pack(side="right", padx=(4, 0))
 
         ctk.CTkButton(header, text="▶", font=ctk.CTkFont(size=12, weight="bold"),
-                      fg_color="#7c3aed", hover_color="#8b5cf6", text_color="#fff",
-                      width=30, height=30, corner_radius=8, border_width=0, border_color="#7c3aed",
+                      fg_color="#f59e0b", hover_color="#d97706", text_color="#fff",
+                      width=30, height=30, corner_radius=8, border_width=0, border_color="#f59e0b",
                       command=self._next).pack(side="right")
 
         # Дни недели
@@ -121,7 +121,7 @@ class CalendarPopup:
                 btn_fg = ("#e8e8f0", "#1e1e30")
                 btn_text = ("#1a1a2e", "#ffffff")
                 b = ctk.CTkButton(self.grid, text="", font=ctk.CTkFont(size=12),
-                                  fg_color=btn_fg, hover_color="#8b5cf6",
+                                  fg_color=btn_fg, hover_color="#d97706",
                                   text_color=btn_text, width=40, height=34, corner_radius=8,
                                   border_width=0, border_color="#1e1e30",
                                   state="normal")
@@ -148,7 +148,7 @@ class CalendarPopup:
                 b.configure(text=str(day))
                 d = datetime.date(self.year, self.month, day)
                 if d == self.today:
-                    b.configure(fg_color="#7c3aed", text_color="#fff",
+                    b.configure(fg_color="#f59e0b", text_color="#fff",
                                 font=ctk.CTkFont(size=12, weight="bold"))
                 elif d < self.today:
                     b.configure(fg_color=disabled_bg, text_color=past_text,
@@ -157,7 +157,7 @@ class CalendarPopup:
                 else:
                     b.configure(fg_color=normal_bg, text_color=normal_text,
                                 font=ctk.CTkFont(size=11), state="normal",
-                                hover_color="#8b5cf6")
+                                hover_color="#d97706")
                     b.configure(command=lambda d=day: self._pick(d))
             else:
                 empty_bg = ("#f5f5fa", "#0d0d1a")

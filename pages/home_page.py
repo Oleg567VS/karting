@@ -90,6 +90,14 @@ class HomePage(BasePage):
             text_color="#fff", height=int(40 * fs), corner_radius=int(10 * fs),
             command=self._logout,
         )
+
+        self.admin_btn = ctk.CTkButton(
+            auth_card, text="🛠️  Админ-панель",
+            font=ctk.CTkFont(size=int(12 * fs), weight="bold"),
+            fg_color=FG_ALT, hover_color=ACCENT,
+            text_color=TEXT, height=int(40 * fs), corner_radius=int(10 * fs),
+            command=lambda: self.app.show_page("admin"),
+        )
         self.update_auth_ui()
 
     def update_auth_ui(self):
@@ -99,10 +107,15 @@ class HomePage(BasePage):
             self.register_btn.pack_forget()
             self.user_label.configure(text=f"👋  Привет, {user['name']}!")
             self.user_label.pack(anchor="w", padx=20, pady=(int(8 * getattr(self.app, "font_scale", 1.0)), int(4 * getattr(self.app, "font_scale", 1.0))))
+            if user.get("is_admin"):
+                self.admin_btn.pack(fill="x", padx=20, pady=(0, int(6 * getattr(self.app, "font_scale", 1.0))))
+            else:
+                self.admin_btn.pack_forget()
             self.logout_btn.pack(fill="x", padx=20, pady=(int(4 * getattr(self.app, "font_scale", 1.0)), int(16 * getattr(self.app, "font_scale", 1.0))))
         else:
             self.user_label.pack_forget()
             self.logout_btn.pack_forget()
+            self.admin_btn.pack_forget()
             self.login_btn.pack(fill="x", padx=20, pady=int(4 * getattr(self.app, "font_scale", 1.0)))
             self.register_btn.pack(fill="x", padx=20, pady=(int(4 * getattr(self.app, "font_scale", 1.0)), int(16 * getattr(self.app, "font_scale", 1.0))))
 

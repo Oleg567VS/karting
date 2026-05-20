@@ -3,7 +3,7 @@
 import sqlite3
 import os
 
-from config import DB_FILE, BRANCHES
+from config import DB_FILE, BRANCHES, ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_NAME, EXTRA_SERVICES
 
 
 def get_connection():
@@ -26,9 +26,15 @@ def init_db():
             email TEXT UNIQUE NOT NULL,
             phone TEXT NOT NULL DEFAULT '',
             birth_date TEXT NOT NULL DEFAULT '',
-            password TEXT NOT NULL
+            password TEXT NOT NULL,
+            is_admin INTEGER NOT NULL DEFAULT 0
         )
     """)
+
+    # Миграция для старых БД (если таблица уже была без is_admin)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(users)").fetchall()]
+    if "is_admin" not in cols:
+        c.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
 
     c.execute("""
         CREATE TABLE IF NOT EXISTS branches (
@@ -60,11 +66,46 @@ def init_db():
             people_count INTEGER NOT NULL DEFAULT 1,
             adults_count INTEGER NOT NULL DEFAULT 0,
             total_price INTEGER NOT NULL DEFAULT 0,
+            extras TEXT NOT NULL DEFAULT '[]',
+            extras_price INTEGER NOT NULL DEFAULT 0,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id),
             FOREIGN KEY (branch_id) REFERENCES branches(id)
         )
     """)
+
+    # Миграция для старых БД (если таблица bookings уже была без доп. услуг)
+    bcols = [r[1] for r in c.execute("PRAGMA table_info(bookings)").fetchall()]
+    if "extras" not in bcols:
+        c.execute("ALTER TABLE bookings ADD COLUMN extras TEXT NOT NULL DEFAULT '[]'")
+    if "extras_price" not in bcols:
+        c.execute("ALTER TABLE bookings ADD COLUMN extras_price INTEGER NOT NULL DEFAULT 0")
+
+    # Доп. услуги (редактируются админом)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS extra_services (
+            key TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            icon TEXT NOT NULL DEFAULT '',
+            mode TEXT NOT NULL DEFAULT 'per_booking',
+            price INTEGER NOT NULL DEFAULT 0,
+            is_active INTEGER NOT NULL DEFAULT 1
+        )
+    """)
+    # Засеять базовые услуги из config (если новых еще нет)
+    for s in EXTRA_SERVICES:
+        existing = c.execute("SELECT key FROM extra_services WHERE key = ?", (s["key"],)).fetchone()
+        if not existing:
+            c.execute(
+                "INSERT INTO extra_services (key, name, icon, mode, price, is_active) VALUES (?, ?, ?, ?, ?, 1)",
+                (s["key"], s.get("name", s["key"]), s.get("icon", ""), s.get("mode", "per_booking"), int(s.get("price", 0))),
+            )
+        else:
+            # Обновляем метаданные (название/иконка/режим), но цену не трогаем
+            c.execute(
+                "UPDATE extra_services SET name = ?, icon = ?, mode = ? WHERE key = ?",
+                (s.get("name", s["key"]), s.get("icon", ""), s.get("mode", "per_booking"), s["key"]),
+            )
 
     # Заполнить филиалы, если пусто
     c.execute("SELECT COUNT(*) FROM branches")
@@ -79,6 +120,16 @@ def init_db():
                     p["ordinary"], p["children"], p["team"], p["adult_accompany"],
                 ),
             )
+
+    # Создать/обновить дефолтного админа
+    row = c.execute("SELECT * FROM users WHERE email = ?", (ADMIN_EMAIL,)).fetchone()
+    if not row:
+        c.execute(
+            "INSERT INTO users (name, email, phone, birth_date, password, is_admin) VALUES (?, ?, '', '', ?, 1)",
+            (ADMIN_NAME, ADMIN_EMAIL, ADMIN_PASSWORD),
+        )
+    else:
+        c.execute("UPDATE users SET is_admin = 1 WHERE email = ?", (ADMIN_EMAIL,))
 
     conn.commit()
     conn.close()
@@ -96,8 +147,10 @@ def find_user(email):
 def create_user(name, email, password, phone="", birth_date=""):
     conn = get_connection()
     try:
-        conn.execute("INSERT INTO users (name, email, phone, birth_date, password) VALUES (?, ?, ?, ?, ?)",
-                     (name, email, phone, birth_date, password))
+        conn.execute(
+            "INSERT INTO users (name, email, phone, birth_date, password, is_admin) VALUES (?, ?, ?, ?, ?, 0)",
+            (name, email, phone, birth_date, password),
+        )
         conn.commit()
         user = find_user(email)
         return True, user
@@ -123,18 +176,50 @@ def get_branch(branch_id):
     return dict(row) if row else None
 
 
+def update_branch_prices(branch_id, price_ordinary, price_children, price_team, price_adult_accompany):
+    conn = get_connection()
+    conn.execute(
+        """UPDATE branches
+           SET price_ordinary = ?, price_children = ?, price_team = ?, price_adult_accompany = ?
+           WHERE id = ?""",
+        (price_ordinary, price_children, price_team, price_adult_accompany, branch_id),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_extra_services(active_only=True):
+    conn = get_connection()
+    if active_only:
+        rows = conn.execute("SELECT * FROM extra_services WHERE is_active = 1 ORDER BY name").fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM extra_services ORDER BY name").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def update_extra_service(key, price, is_active):
+    conn = get_connection()
+    conn.execute(
+        "UPDATE extra_services SET price = ?, is_active = ? WHERE key = ?",
+        (int(price), 1 if is_active else 0, key),
+    )
+    conn.commit()
+    conn.close()
+
+
 # ── Бронирования ────────────────────────────────────────
 
 def create_booking(user_id, branch_id, branch_name, date, time, duration, tariff,
-                   people_count, adults_count, total_price):
+                   people_count, adults_count, total_price, extras="[]", extras_price=0):
     conn = get_connection()
     cur = conn.execute(
         """INSERT INTO bookings
            (user_id, branch_id, branch_name, date, time, duration, tariff,
-            people_count, adults_count, total_price)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            people_count, adults_count, total_price, extras, extras_price)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (user_id, branch_id, branch_name, date, time, duration, tariff,
-         people_count, adults_count, total_price),
+         people_count, adults_count, total_price, extras, extras_price),
     )
     conn.commit()
     bid = cur.lastrowid

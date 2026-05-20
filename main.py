@@ -17,6 +17,7 @@ _PAGE_REGISTRY = {
     "my_bookings": ("pages.my_bookings_page", "MyBookingsPage"),
     "login": ("pages.login_page", "LoginPage"),
     "register": ("pages.register_page", "RegisterPage"),
+    "admin": ("pages.admin_page", "AdminPage"),
 }
 
 
@@ -38,10 +39,10 @@ class App:
         self._center_window()
 
         # Меню
-        menubar = tk.Menu(self.root, tearoff=0, bg="#1e1e30", fg="#fff",
-                          activebackground="#7c3aed", activeforeground="#fff")
-        view_menu = tk.Menu(menubar, tearoff=0, bg="#1e1e30", fg="#fff",
-                            activebackground="#7c3aed", activeforeground="#fff")
+        menubar = tk.Menu(self.root, tearoff=0, bg="#0b1220", fg="#fff",
+                          activebackground="#f59e0b", activeforeground="#fff")
+        view_menu = tk.Menu(menubar, tearoff=0, bg="#0b1220", fg="#fff",
+                            activebackground="#f59e0b", activeforeground="#fff")
         view_menu.add_command(label="Полноэкранный режим  F11", command=self.toggle_fullscreen)
         view_menu.add_separator()
         view_menu.add_command(label="Тёмная тема", command=lambda: self.set_theme("dark"))
@@ -106,10 +107,10 @@ class App:
             self._rebuild_visible_page()
 
     def _restore_menu(self):
-        menubar = tk.Menu(self.root, tearoff=0, bg="#1e1e30", fg="#fff",
-                          activebackground="#7c3aed", activeforeground="#fff")
-        view_menu = tk.Menu(menubar, tearoff=0, bg="#1e1e30", fg="#fff",
-                            activebackground="#7c3aed", activeforeground="#fff")
+        menubar = tk.Menu(self.root, tearoff=0, bg="#0b1220", fg="#fff",
+                          activebackground="#f59e0b", activeforeground="#fff")
+        view_menu = tk.Menu(menubar, tearoff=0, bg="#0b1220", fg="#fff",
+                            activebackground="#f59e0b", activeforeground="#fff")
         view_menu.add_command(label="Полноэкранный режим  F11", command=self.toggle_fullscreen)
         view_menu.add_separator()
         view_menu.add_command(label="Тёмная тема", command=lambda: self.set_theme("dark"))
@@ -139,6 +140,11 @@ class App:
         for page in self._page_cache.values():
             page.lower()
         self._page_cache[name].tkraise()
+        # Дать странице шанс обновить данные/форму при показе
+        try:
+            self._page_cache[name].refresh()
+        except Exception:
+            pass
         if name == "my_bookings" and name in self._page_cache:
             self._page_cache[name].refresh()
         if name == "home" and name in self._page_cache:

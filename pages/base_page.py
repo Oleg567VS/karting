@@ -4,14 +4,15 @@ import customtkinter as ctk
 import tkinter as tk
 
 # ── Цвета в формате (светлая, тёмная) тема ─────────────
-FG = ("#ffffff", "#1e1e30")
-FG_ALT = ("#f0f0f5", "#24243a")
-BORDER = ("#d0d0d8", "#2e2e45")
-TEXT = ("#1a1a2e", "#ffffff")
-TEXT_MUTED = ("#666680", "#a0a0b0")
-ACCENT = "#7c3aed"
-ACCENT_HOVER = "#8b5cf6"
-SUCCESS = "#10b981"
+# Нейтральная современная палитра без "фиолетовых" акцентов.
+FG = ("#ffffff", "#0b1220")
+FG_ALT = ("#f5f7fb", "#111a2e")
+BORDER = ("#d7dde8", "#22304a")
+TEXT = ("#0f172a", "#ffffff")
+TEXT_MUTED = ("#475569", "#9aa7bd")
+ACCENT = "#f59e0b"
+ACCENT_HOVER = "#d97706"
+SUCCESS = "#16a34a"
 DANGER = "#ef4444"
 
 
@@ -40,7 +41,7 @@ class BasePage(ctk.CTkFrame):
         self.back_btn = ctk.CTkButton(
             self.header, text="← Назад",
             font=ctk.CTkFont(size=fsz(app, 13), weight="bold"),
-            fg_color="#6d28d9", hover_color=ACCENT_HOVER,
+            fg_color="#b45309", hover_color=ACCENT_HOVER,
             text_color="#fff", width=round(100 * fs), height=round(34 * fs), corner_radius=round(10 * fs),
             command=self.go_back,
         )
@@ -59,7 +60,7 @@ class BasePage(ctk.CTkFrame):
             self.header, text=self._theme_icon(),
             font=ctk.CTkFont(size=fsz(app, 18)),
             fg_color=ACCENT, hover_color=ACCENT_HOVER,
-            text_color="#e0e0ff", width=round(40 * fs), height=round(34 * fs), corner_radius=round(10 * fs),
+            text_color="#fff7ed", width=round(40 * fs), height=round(34 * fs), corner_radius=round(10 * fs),
             border_width=0, border_color=ACCENT,
             command=self._toggle_theme,
         )

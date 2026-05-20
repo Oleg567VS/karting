@@ -2,6 +2,7 @@
 
 import customtkinter as ctk
 from tkinter import messagebox
+import json
 from config import TARIFFS
 from pages.base_page import BasePage, FG, FG_ALT, BORDER, TEXT, TEXT_MUTED, ACCENT, SUCCESS, DANGER
 import database as db
@@ -21,6 +22,8 @@ class MyBookingsPage(BasePage):
             return
 
         bookings = db.get_user_bookings(self.app.current_user["id"])
+        services = db.get_extra_services(active_only=False)
+        svc_by_key = {s["key"]: s for s in services}
         if not bookings:
             ctk.CTkLabel(cx, text="📋  Нет бронирований", font=ctk.CTkFont(size=14),
                          text_color=TEXT_MUTED).pack(pady=60)
@@ -52,6 +55,20 @@ class MyBookingsPage(BasePage):
                 fields.append(("👥  Участников", str(b["people_count"])))
             if b["adults_count"] > 0:
                 fields.append(("👨‍👩‍👧  Взрослых", str(b["adults_count"])))
+
+            extras_raw = b.get("extras", "[]") or "[]"
+            try:
+                extras_keys = json.loads(extras_raw)
+            except Exception:
+                extras_keys = []
+            if extras_keys:
+                names = []
+                for k in extras_keys:
+                    s = svc_by_key.get(k)
+                    if s:
+                        names.append(f"{s['icon']} {s['name']}")
+                if names:
+                    fields.append(("➕  Услуги", ", ".join(names)))
 
             for lbl, val in fields:
                 row = ctk.CTkFrame(card, fg_color="transparent")

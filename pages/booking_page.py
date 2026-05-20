@@ -3,6 +3,7 @@
 import customtkinter as ctk
 from tkinter import messagebox
 from datetime import datetime
+import json
 
 from config import TARIFFS
 from pages.base_page import BasePage, FG, FG_ALT, BORDER, TEXT, TEXT_MUTED, ACCENT, ACCENT_HOVER, SUCCESS
@@ -16,6 +17,17 @@ class BookingPage(BasePage):
         self.selected_branch = None
         self.time_var = ctk.StringVar(value="10:00")
         self._build_form()
+
+    def refresh(self):
+        """Подставить выбранный филиал и пересчитать итог при открытии страницы."""
+        if getattr(self, "selected_branch", None) and hasattr(self, "branch_var"):
+            self.branch_var.set(self.selected_branch["name"])
+        # обновить список услуг (админ мог поменять цены/активность)
+        self.extra_services = db.get_extra_services(active_only=True)
+        if hasattr(self, "_extras_container"):
+            self._rebuild_extras_ui()
+        if hasattr(self, "_update_total"):
+            self._update_total()
 
     def _build_form(self):
         self.clear()
@@ -90,8 +102,10 @@ class BookingPage(BasePage):
         ctk.CTkOptionMenu(card, variable=self.duration_var, values=durations,
                           font=ctk.CTkFont(size=13), height=42, corner_radius=10,
                           fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
-                          text_color=TEXT, dropdown_fg_color=FG).pack(
+                          text_color=TEXT, dropdown_fg_color=FG,
+                          command=lambda *_: self._update_total()).pack(
             fill="x", padx=20, pady=(0, 14))
+        self.duration_var.trace_add("write", lambda *_: self._update_total())
 
         # Участники
         self.people_frame = ctk.CTkFrame(card, fg_color="transparent")
@@ -124,6 +138,15 @@ class BookingPage(BasePage):
                                                 text_color=TEXT_MUTED)
         self.adults_price_label.pack(side="left", padx=(10, 0))
 
+        # Доп. услуги
+        self.extra_services = db.get_extra_services(active_only=True)
+        self._extras_container = ctk.CTkFrame(card, fg_color="transparent")
+        self._extras_container.pack(fill="x", padx=20, pady=(0, 10))
+        ctk.CTkLabel(self._extras_container, text="➕  Доп. услуги", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_MUTED).pack(anchor="w", pady=(0, 6))
+        self.extra_vars = {}
+        self._rebuild_extras_ui()
+
         # Итого
         self.total_label = ctk.CTkLabel(card, text="Итого: 0 ₽",
                                         font=ctk.CTkFont(size=18, weight="bold"),
@@ -137,6 +160,58 @@ class BookingPage(BasePage):
                       command=self._book).pack(fill="x", padx=20, pady=(0, 18))
 
         self._on_branch_change()
+
+    def _get_minutes(self):
+        minutes = 10
+        try:
+            minutes = int(self.duration_var.get().split()[0])
+        except Exception:
+            minutes = 10
+        return max(10, minutes)
+
+    def _calc_extras(self, minutes, people):
+        selected = []
+        total = 0
+        for s in getattr(self, "extra_services", []):
+            if self.extra_vars.get(s["key"]) and int(self.extra_vars[s["key"]].get()) == 1:
+                selected.append(s["key"])
+                mode = s.get("mode", "per_booking")
+                price = int(s.get("price", 0))
+                if mode == "per_person":
+                    total += price * people
+                elif mode == "per_10min":
+                    total += round(price * (minutes / 10.0))
+                else:
+                    total += price
+        return selected, total
+
+    def _rebuild_extras_ui(self):
+        # сохраняем предыдущий выбор
+        prev = {k: int(v.get()) for k, v in getattr(self, "extra_vars", {}).items()}
+        for w in self._extras_container.winfo_children()[1:]:
+            w.destroy()
+        self.extra_vars = {}
+        if not self.extra_services:
+            ctk.CTkLabel(self._extras_container, text="Нет доступных услуг",
+                         font=ctk.CTkFont(size=11), text_color=TEXT_MUTED).pack(anchor="w", pady=2)
+            return
+        for s in self.extra_services:
+            v = ctk.IntVar(value=prev.get(s["key"], 0))
+            self.extra_vars[s["key"]] = v
+            price = int(s.get("price", 0))
+            line = f"{s.get('icon','')}  {s.get('name', s['key'])}  +{price} ₽"
+            ctk.CTkCheckBox(
+                self._extras_container,
+                text=line,
+                variable=v,
+                onvalue=1,
+                offvalue=0,
+                text_color=TEXT,
+                fg_color=ACCENT,
+                hover_color=ACCENT_HOVER,
+                border_color=BORDER,
+                command=self._update_total,
+            ).pack(anchor="w", pady=2)
 
     def _build_time_menu(self):
         for w in self.time_frame.winfo_children():
@@ -229,17 +304,24 @@ class BookingPage(BasePage):
         if not br:
             self.total_label.configure(text="Итого: 0 ₽")
             return
+
+        minutes = self._get_minutes()
+        k = max(1.0, minutes / 10.0)
+
         t = self.tariff_var.get()
         p = int(self.people_var.get())
         a = int(self.adults_count_var.get())
+        people_for_extras = p if t in ("team", "children") else 1
         if t == "ordinary":
-            total = p * br["price_ordinary"]
+            total = round(k * (p * br["price_ordinary"]))
         elif t == "children":
-            total = p * br["price_children"] + a * br["price_adult_accompany"]
+            total = round(k * (p * br["price_children"] + a * br["price_adult_accompany"]))
         elif t == "team":
-            total = p * br["price_team"]
+            total = round(k * (p * br["price_team"]))
         else:
             total = 0
+        _, extras_total = self._calc_extras(minutes, people_for_extras)
+        total += extras_total
         self.total_label.configure(text=f"Итого: {total} ₽")
 
     def _book(self):
@@ -267,22 +349,40 @@ class BookingPage(BasePage):
         if "Нет" in time_val:
             messagebox.showwarning("Ошибка", "Нет доступных слотов")
             return
+
+        minutes = self._get_minutes()
+        k = max(1.0, minutes / 10.0)
+
         if tariff == "ordinary":
-            total = people * br["price_ordinary"]
+            total = round(k * (people * br["price_ordinary"]))
         elif tariff == "children":
-            total = people * br["price_children"] + adults * br["price_adult_accompany"]
+            total = round(k * (people * br["price_children"] + adults * br["price_adult_accompany"]))
         elif tariff == "team":
-            total = people * br["price_team"]
+            total = round(k * (people * br["price_team"]))
         else:
             total = 0
+
+        people_for_extras = people if tariff in ("team", "children") else 1
+        extras_selected, extras_total = self._calc_extras(minutes, people_for_extras)
+        total += extras_total
         bid = db.create_booking(
             user_id=self.app.current_user["id"], branch_id=br["id"], branch_name=br["name"],
             date=date, time=time_val, duration=self.duration_var.get(),
-            tariff=tariff, people_count=people, adults_count=adults, total_price=total)
+            tariff=tariff, people_count=people, adults_count=adults, total_price=total,
+            extras=json.dumps(extras_selected, ensure_ascii=False), extras_price=extras_total)
         ai = f"\nВзрослые: {adults}" if tariff == "children" and adults > 0 else ""
         pi = f"\nУчастников: {people}" if tariff != "ordinary" else ""
+        if extras_selected:
+            extras_names = []
+            for kx in extras_selected:
+                s = next((x for x in getattr(self, "extra_services", []) if x["key"] == kx), None)
+                if s:
+                    extras_names.append(f"{s['icon']} {s['name']}")
+            ex = "\nДоп. услуги: " + (", ".join(extras_names) if extras_names else "выбраны")
+        else:
+            ex = ""
         messagebox.showinfo("🏎️  Успех",
             f"Бронирование #{bid}!\n\nТариф: {TARIFFS[tariff]['name']}{pi}{ai}\n"
             f"Филиал: {br['name']}\nДата: {date}\nВремя: {time_val}\n"
-            f"Длительность: {self.duration_var.get()}\nИтого: {total} ₽")
+            f"Длительность: {self.duration_var.get()}{ex}\nИтого: {total} ₽")
         self.app.show_page("my_bookings")

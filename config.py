@@ -4,6 +4,12 @@ import os
 
 DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "karting.db")
 
+# ── Админ (дефолтные учетные данные) ─────────────────────
+# Можно поменять перед первым запуском на другом ПК.
+ADMIN_EMAIL = "admin@karting.local"
+ADMIN_PASSWORD = "admin"
+ADMIN_NAME = "Администратор"
+
 # ── Филиалы с ценами по тарифам ─────────────────────────
 BRANCHES = [
     {
@@ -74,3 +80,14 @@ TARIFFS = {
         "min_people": 5,
     },
 }
+
+# ── Дополнительные услуги ───────────────────────────────
+# mode:
+# - per_booking: цена за бронь (фикс)
+# - per_person: цена за человека (кол-во зависит от тарифа)
+# - per_10min: цена за каждые 10 минут (умножается на длительность)
+EXTRA_SERVICES = [
+    {"key": "instructor", "name": "Инструктор", "icon": "🧑‍🏫", "price": 1200, "mode": "per_booking"},
+    {"key": "equipment", "name": "Экипировка", "icon": "🪖", "price": 250, "mode": "per_person"},
+    {"key": "photo", "name": "Фото/видео", "icon": "📸", "price": 800, "mode": "per_booking"},
+]

@@ -87,5 +87,4 @@ class BranchDetailPage(BasePage):
 
     def _go_booking(self):
         if self.branch:
-            self.app.selected_branch = self.branch
-            self.app.show_page("booking")
+            self.app.go_booking(self.branch)

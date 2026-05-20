@@ -32,7 +32,7 @@ class BranchesPage(BasePage):
 
         ctk.CTkLabel(top, text=branch["track"].split(",")[0],
                      font=ctk.CTkFont(size=int(9 * fs), weight="bold"),
-                     text_color=("#6d28d9" if ctk.get_appearance_mode() == "Light" else "#a78bfa"),
+                     text_color=("#b45309" if ctk.get_appearance_mode() == "Light" else "#fdba74"),
                      fg_color=FG_ALT, corner_radius=int(8 * fs)).pack(side="right", padx=int(6 * fs), pady=int(2 * fs))
 
         for icon, value in [
