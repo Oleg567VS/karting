@@ -13,15 +13,27 @@ import database as db
 class ProfilePage(BasePage):
     def __init__(self, parent, app):
         super().__init__(parent, app, "👤  Профиль")
+        self._profile_ready = False
+        self._profile_box = ctk.CTkFrame(self.scroll, fg_color="transparent")
+        self._profile_box.pack(fill="x")
+        self._bookings_box = ctk.CTkFrame(self.scroll, fg_color="transparent")
+        self._bookings_box.pack(fill="x")
+
+    def _clear_box(self, box):
+        for w in box.winfo_children():
+            w.destroy()
 
     def refresh(self):
-        self.clear()
-        cx = self.scroll
-
         if not self.app.current_user:
-            ctk.CTkLabel(cx, text="Войдите, чтобы открыть профиль",
+            self.clear()
+            self._profile_ready = False
+            self._profile_box = ctk.CTkFrame(self.scroll, fg_color="transparent")
+            self._profile_box.pack(fill="x")
+            self._bookings_box = ctk.CTkFrame(self.scroll, fg_color="transparent")
+            self._bookings_box.pack(fill="x")
+            ctk.CTkLabel(self.scroll, text="Войдите, чтобы открыть профиль",
                          font=ctk.CTkFont(size=13), text_color=TEXT_MUTED).pack(pady=40)
-            ctk.CTkButton(cx, text="Войти", font=ctk.CTkFont(size=13, weight="bold"),
+            ctk.CTkButton(self.scroll, text="Войти", font=ctk.CTkFont(size=13, weight="bold"),
                           fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#fff",
                           height=44, corner_radius=12,
                           command=lambda: self.app.show_page("login")).pack(padx=24)
@@ -30,8 +42,27 @@ class ProfilePage(BasePage):
         user = db.get_user_by_id(self.app.current_user["id"]) or self.app.current_user
         self.app.current_user = user
 
-        self._build_profile_form(cx, user)
-        self._build_bookings(cx)
+        if not self._profile_ready:
+            self._clear_box(self._profile_box)
+            self._build_profile_form(self._profile_box, user)
+            self._profile_ready = True
+        else:
+            self._fill_profile_fields(user)
+
+        self._clear_box(self._bookings_box)
+        self._build_bookings(self._bookings_box)
+
+    def _fill_profile_fields(self, user):
+        if not hasattr(self, "_profile_fields"):
+            return
+        f = self._profile_fields
+        for key in ("name", "email", "phone", "birth_date"):
+            if key in f:
+                e = f[key]
+                e.delete(0, "end")
+                e.insert(0, user.get(key, "") or "")
+        if "password" in f:
+            f["password"].delete(0, "end")
 
     def _build_profile_form(self, parent, user):
         card = ctk.CTkFrame(parent, fg_color=FG, corner_radius=16,
@@ -107,7 +138,9 @@ class ProfilePage(BasePage):
             self.app.home.update_auth_ui()
         messagebox.showinfo("Успех", "Профиль обновлён")
         f["password"].delete(0, "end")
-        self.refresh()
+        self._fill_profile_fields(updated)
+        self._clear_box(self._bookings_box)
+        self._build_bookings(self._bookings_box)
 
     def _build_bookings(self, parent):
         ctk.CTkLabel(parent, text="📋  Мои бронирования",
@@ -179,6 +212,7 @@ class ProfilePage(BasePage):
     def _cancel(self, bid):
         if messagebox.askyesno("Отмена", "Отменить бронирование?"):
             if db.cancel_booking(bid, self.app.current_user["id"]):
-                self.refresh()
+                self._clear_box(self._bookings_box)
+                self._build_bookings(self._bookings_box)
             else:
                 messagebox.showerror("Ошибка", "Не удалось отменить")

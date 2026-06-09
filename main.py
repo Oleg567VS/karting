@@ -33,6 +33,8 @@ class App:
 
         ctk.set_appearance_mode(self.theme_mode)
         ctk.set_default_color_theme("dark-blue")
+        ctk.set_widget_scaling(1.0)
+        ctk.set_window_scaling(1.0)
 
         self.root = ctk.CTk()
         self.root.title("Karting Pro")
@@ -142,11 +144,12 @@ class App:
         for page in self._page_cache.values():
             page.lower()
         self._page_cache[name].tkraise()
-        # Дать странице шанс обновить данные/форму при показе
-        try:
-            self._page_cache[name].refresh()
-        except Exception:
-            pass
+        # Обновлять данные только на страницах с динамическим контентом
+        if name in ("profile", "admin", "booking"):
+            try:
+                self._page_cache[name].refresh()
+            except Exception:
+                pass
         if name == "home" and name in self._page_cache:
             self._page_cache[name].update_auth_ui()
 

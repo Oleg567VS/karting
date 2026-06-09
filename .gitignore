@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Виртуальное окружение
+.venv/
+venv/
+env/
+
+# IDE / редактор
+.idea/
+.vscode/
+.cursor/
+.qwen/
+
+# ОС
+.DS_Store
+Thumbs.db
+
+# Локальные настройки (не обязательно в репозитории)
+*.log

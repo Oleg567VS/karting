@@ -36,12 +36,30 @@ class AdminPage(BasePage):
                           fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#fff",
                           height=44, corner_radius=12,
                           command=lambda: self.app.show_page("login")).pack(padx=24)
+            self._built = False
             return
 
-        self._build()
+        if not self._built:
+            self.clear()
+            self._build()
+            self._built = True
+        else:
+            self._reload_data()
+
+    def _reload_data(self):
+        self._branches = db.get_all_branches()
+        self.branch_names = [b["name"] for b in self._branches]
+        if hasattr(self, "branch_var") and self.branch_names:
+            if self.branch_var.get() not in self.branch_names:
+                self.branch_var.set(self.branch_names[0])
+        self._services = db.get_extra_services(active_only=False)
+        self._booking_counts = db.get_booking_counts_for_month(self._cal_year, self._cal_month)
+        self._render_calendar()
+        self._show_bookings_for_date(self._selected_date)
+        if hasattr(self, "price_ordinary_var"):
+            self._load_branch()
 
     def _build(self):
-        self.clear()
         cx = self.scroll
 
         self._build_bookings_calendar(cx)

@@ -16,6 +16,7 @@ class BookingPage(BasePage):
         super().__init__(parent, app, "📅  Бронирование")
         self.selected_branch = None
         self.time_var = ctk.StringVar(value="10:00")
+        self._schedule_after = None
         self._build_form()
 
     def refresh(self):
@@ -51,7 +52,6 @@ class BookingPage(BasePage):
                           fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
                           text_color=TEXT, dropdown_fg_color=FG,
                           command=lambda *_: self._on_branch_change()).pack(fill="x", padx=20, pady=(0, 14))
-        self.branch_var.trace_add("write", lambda *_: self._on_branch_change())
 
         # Тарифы
         ctk.CTkLabel(card, text="🏷️  Тариф", font=ctk.CTkFont(size=12, weight="bold"),
@@ -101,7 +101,6 @@ class BookingPage(BasePage):
                           text_color=TEXT, dropdown_fg_color=FG,
                           command=lambda *_: self._on_schedule_change()).pack(
             fill="x", padx=20, pady=(0, 10))
-        self.duration_var.trace_add("write", lambda *_: self._on_schedule_change())
 
         # Время — сетка свободных слотов
         ctk.CTkLabel(card, text="🕒  Время начала", font=ctk.CTkFont(size=12, weight="bold"),
@@ -224,6 +223,13 @@ class BookingPage(BasePage):
             ).pack(anchor="w", pady=2)
 
     def _on_schedule_change(self):
+        """Отложенное обновление слотов — меньше дёрганья при смене параметров."""
+        if self._schedule_after is not None:
+            self.after_cancel(self._schedule_after)
+        self._schedule_after = self.after(100, self._apply_schedule_change)
+
+    def _apply_schedule_change(self):
+        self._schedule_after = None
         self._build_time_slots()
         self._update_total()
 
