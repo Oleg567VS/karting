@@ -185,24 +185,90 @@ class CalendarPopup:
         self._render()
 
 
-def get_available_times(date_str):
-    """Вернуть доступные слоты времени."""
-    all_times = [f"{h:02d}:{m:02d}" for h in range(10, 22) for m in (0, 30)]
+WORK_START_MIN = 10 * 60   # 10:00
+WORK_END_MIN = 22 * 60     # 22:00 (конец рабочего дня)
+SLOT_STEP_MIN = 30         # шаг выбора времени
+
+
+def duration_to_minutes(duration_str):
+    """«10 мин», «45 мин» → минуты."""
     try:
-        parts = date_str.split('.')
+        return max(10, int(str(duration_str).split()[0]))
+    except (ValueError, IndexError):
+        return 10
+
+
+def time_to_minutes(time_str):
+    h, m = map(int, time_str.split(":"))
+    return h * 60 + m
+
+
+def minutes_to_time(minutes):
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _intervals_overlap(start_a, end_a, start_b, end_b):
+    return start_a < end_b and start_b < end_a
+
+
+def get_occupied_intervals(branch_id, date_str):
+    """Занятые интервалы трассы: [(start_min, end_min), ...]."""
+    import database as db
+
+    occupied = []
+    for b in db.get_branch_bookings_for_date(branch_id, date_str):
+        start = time_to_minutes(b["time"])
+        end = start + duration_to_minutes(b["duration"])
+        occupied.append((start, end))
+    return occupied
+
+
+def is_slot_available(branch_id, date_str, time_str, duration_minutes):
+    """Можно ли забронировать трассу с time_str на duration_minutes минут."""
+    start = time_to_minutes(time_str)
+    end = start + duration_minutes
+    if start < WORK_START_MIN or end > WORK_END_MIN:
+        return False
+    for a, b in get_occupied_intervals(branch_id, date_str):
+        if _intervals_overlap(start, end, a, b):
+            return False
+    try:
+        parts = date_str.split(".")
         selected = datetime.date(int(parts[2]), int(parts[1]), int(parts[0]))
     except (ValueError, IndexError):
-        return all_times
+        return True
+    if selected == datetime.date.today():
+        now = datetime.datetime.now()
+        if start <= now.hour * 60 + now.minute:
+            return False
+    return True
+
+
+def get_available_times(date_str, branch_id=None, duration_minutes=10):
+    """Свободные слоты начала с учётом длительности и уже существующих броней."""
+    duration_minutes = max(10, int(duration_minutes))
+    occupied = get_occupied_intervals(branch_id, date_str) if branch_id else []
 
     today = datetime.date.today()
-    if selected > today:
-        return all_times
+    try:
+        parts = date_str.split(".")
+        selected = datetime.date(int(parts[2]), int(parts[1]), int(parts[0]))
+    except (ValueError, IndexError):
+        selected = None
 
-    now = datetime.datetime.now()
-    current_minutes = now.hour * 60 + now.minute
+    now_minutes = None
+    if selected == today:
+        now = datetime.datetime.now()
+        now_minutes = now.hour * 60 + now.minute
+
     available = []
-    for t in all_times:
-        h, m = int(t.split(':')[0]), int(t.split(':')[1])
-        if h * 60 + m > current_minutes:
-            available.append(t)
-    return available if available else []
+    slot = WORK_START_MIN
+    while slot + duration_minutes <= WORK_END_MIN:
+        end = slot + duration_minutes
+        busy = any(_intervals_overlap(slot, end, a, b) for a, b in occupied)
+        past = now_minutes is not None and slot <= now_minutes
+        if not busy and not past:
+            available.append(minutes_to_time(slot))
+        slot += SLOT_STEP_MIN
+
+    return available

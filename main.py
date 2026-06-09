@@ -14,7 +14,7 @@ _PAGE_REGISTRY = {
     "branch_detail": ("pages.branch_detail_page", "BranchDetailPage"),
     "about": ("pages.about_page", "AboutPage"),
     "booking": ("pages.booking_page", "BookingPage"),
-    "my_bookings": ("pages.my_bookings_page", "MyBookingsPage"),
+    "profile": ("pages.profile_page", "ProfilePage"),
     "login": ("pages.login_page", "LoginPage"),
     "register": ("pages.register_page", "RegisterPage"),
     "admin": ("pages.admin_page", "AdminPage"),
@@ -136,6 +136,8 @@ class App:
         ctk.set_appearance_mode(mode)
 
     def show_page(self, name):
+        if name == "my_bookings":
+            name = "profile"
         self._create_page(name)
         for page in self._page_cache.values():
             page.lower()
@@ -145,8 +147,6 @@ class App:
             self._page_cache[name].refresh()
         except Exception:
             pass
-        if name == "my_bookings" and name in self._page_cache:
-            self._page_cache[name].refresh()
         if name == "home" and name in self._page_cache:
             self._page_cache[name].update_auth_ui()
 

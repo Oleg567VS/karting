@@ -41,7 +41,7 @@ class HomePage(BasePage):
             ("📍  Филиалы", "branches"),
             ("ℹ️  О нас", "about"),
             ("📅  Бронирование", "booking"),
-            ("📋  Мои бронирования", "my_bookings"),
+            ("👤  Профиль", "profile"),
         ]
         for text, pg in nav_items:
             ctk.CTkButton(

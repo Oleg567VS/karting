@@ -144,6 +144,38 @@ def find_user(email):
     return dict(row) if row else None
 
 
+def get_user_by_id(user_id):
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def update_user_profile(user_id, name, email, phone, birth_date, password=None):
+    """Обновить профиль. password=None — пароль не меняется."""
+    conn = get_connection()
+    try:
+        if password:
+            conn.execute(
+                """UPDATE users SET name = ?, email = ?, phone = ?, birth_date = ?, password = ?
+                   WHERE id = ?""",
+                (name, email, phone, birth_date, password, user_id),
+            )
+        else:
+            conn.execute(
+                """UPDATE users SET name = ?, email = ?, phone = ?, birth_date = ?
+                   WHERE id = ?""",
+                (name, email, phone, birth_date, user_id),
+            )
+        conn.commit()
+        user = get_user_by_id(user_id)
+        return True, user
+    except sqlite3.IntegrityError:
+        return False, None
+    finally:
+        conn.close()
+
+
 def create_user(name, email, password, phone="", birth_date=""):
     conn = get_connection()
     try:
@@ -246,3 +278,41 @@ def cancel_booking(bid, user_id):
     deleted = cur.rowcount > 0
     conn.close()
     return deleted
+
+
+def get_booking_counts_for_month(year, month):
+    """Количество бронирований по датам (DD.MM.YYYY) за месяц."""
+    suffix = f".{int(month):02d}.{int(year)}"
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT date, COUNT(*) AS cnt FROM bookings WHERE date LIKE ? GROUP BY date",
+        (f"%{suffix}",),
+    ).fetchall()
+    conn.close()
+    return {r["date"]: r["cnt"] for r in rows}
+
+
+def get_branch_bookings_for_date(branch_id, date_str):
+    """Бронирования филиала на дату (время и длительность для расчёта занятости)."""
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT id, time, duration FROM bookings WHERE branch_id = ? AND date = ?",
+        (branch_id, date_str),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_bookings_by_date(date_str):
+    """Все бронирования на дату с данными пользователя."""
+    conn = get_connection()
+    rows = conn.execute(
+        """SELECT b.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
+           FROM bookings b
+           JOIN users u ON u.id = b.user_id
+           WHERE b.date = ?
+           ORDER BY b.time, b.id""",
+        (date_str,),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]

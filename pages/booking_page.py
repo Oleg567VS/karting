@@ -6,8 +6,8 @@ from datetime import datetime
 import json
 
 from config import TARIFFS
-from pages.base_page import BasePage, FG, FG_ALT, BORDER, TEXT, TEXT_MUTED, ACCENT, ACCENT_HOVER, SUCCESS
-from utils import CalendarPopup, get_available_times
+from pages.base_page import BasePage, FG, FG_ALT, BORDER, TEXT, TEXT_MUTED, ACCENT, ACCENT_HOVER, SUCCESS, DANGER
+from utils import CalendarPopup, get_available_times, is_slot_available
 import database as db
 
 
@@ -26,7 +26,9 @@ class BookingPage(BasePage):
         self.extra_services = db.get_extra_services(active_only=True)
         if hasattr(self, "_extras_container"):
             self._rebuild_extras_ui()
-        if hasattr(self, "_update_total"):
+        if hasattr(self, "time_frame"):
+            self._on_schedule_change()
+        elif hasattr(self, "_update_total"):
             self._update_total()
 
     def _build_form(self):
@@ -86,15 +88,9 @@ class BookingPage(BasePage):
                                 width=44, height=42, corner_radius=10,
                                 command=self._show_calendar)
         cal_btn.pack(side="right", padx=(6, 0))
+        self.date_entry.bind("<KeyRelease>", lambda e: self._on_schedule_change())
 
-        # Время
-        ctk.CTkLabel(card, text="🕒  Время", font=ctk.CTkFont(size=12, weight="bold"),
-                     text_color=TEXT_MUTED).pack(anchor="w", padx=20, pady=(0, 4))
-        self.time_frame = ctk.CTkFrame(card, fg_color="transparent")
-        self.time_frame.pack(fill="x", padx=20, pady=(0, 12))
-        self._build_time_menu()
-
-        # Длительность
+        # Длительность (сначала — от неё зависят свободные слоты)
         ctk.CTkLabel(card, text="⏱️  Длительность", font=ctk.CTkFont(size=12, weight="bold"),
                      text_color=TEXT_MUTED).pack(anchor="w", padx=20, pady=(0, 4))
         durations = ["10 мин", "20 мин", "30 мин", "45 мин", "60 мин"]
@@ -103,9 +99,23 @@ class BookingPage(BasePage):
                           font=ctk.CTkFont(size=13), height=42, corner_radius=10,
                           fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
                           text_color=TEXT, dropdown_fg_color=FG,
-                          command=lambda *_: self._update_total()).pack(
-            fill="x", padx=20, pady=(0, 14))
-        self.duration_var.trace_add("write", lambda *_: self._update_total())
+                          command=lambda *_: self._on_schedule_change()).pack(
+            fill="x", padx=20, pady=(0, 10))
+        self.duration_var.trace_add("write", lambda *_: self._on_schedule_change())
+
+        # Время — сетка свободных слотов
+        ctk.CTkLabel(card, text="🕒  Время начала", font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_MUTED).pack(anchor="w", padx=20, pady=(0, 4))
+        self.time_hint = ctk.CTkLabel(
+            card,
+            text="Показаны только свободные слоты с учётом занятости трассы",
+            font=ctk.CTkFont(size=10), text_color=TEXT_MUTED,
+        )
+        self.time_hint.pack(anchor="w", padx=20, pady=(0, 6))
+        self.time_frame = ctk.CTkFrame(card, fg_color="transparent")
+        self.time_frame.pack(fill="x", padx=16, pady=(0, 12))
+        self.time_var = ctk.StringVar(value="10:00")
+        self._slot_buttons = []
 
         # Участники
         self.people_frame = ctk.CTkFrame(card, fg_color="transparent")
@@ -213,29 +223,82 @@ class BookingPage(BasePage):
                 command=self._update_total,
             ).pack(anchor="w", pady=2)
 
-    def _build_time_menu(self):
+    def _on_schedule_change(self):
+        self._build_time_slots()
+        self._update_total()
+
+    def _build_time_slots(self):
         for w in self.time_frame.winfo_children():
             w.destroy()
-        times = get_available_times(self.date_entry.get().strip())
+        self._slot_buttons = []
+
+        br = self._get_current_branch()
+        date = self.date_entry.get().strip()
+        duration = self._get_minutes()
+        branch_id = br["id"] if br else None
+
+        times = get_available_times(date, branch_id=branch_id, duration_minutes=duration)
+
         if not times:
-            self.time_var = ctk.StringVar(value="Нет доступных")
-            ctk.CTkOptionMenu(self.time_frame, variable=self.time_var, values=["Нет доступных"],
-                              font=ctk.CTkFont(size=13), height=42, corner_radius=10,
-                              fg_color=FG_ALT, button_color=ACCENT,
-                              text_color=TEXT, dropdown_fg_color=FG).pack(fill="x")
+            self.time_var.set("")
+            self.time_hint.configure(
+                text="На эту дату и длительность свободных слотов нет — смените дату, филиал или длительность"
+            )
+            ctk.CTkLabel(self.time_frame, text="Нет свободного времени",
+                         font=ctk.CTkFont(size=12, weight="bold"),
+                         text_color=DANGER).pack(pady=8)
             return
+
+        self.time_hint.configure(
+            text=f"Свободно {len(times)} слотов · длительность {duration} мин · занятые интервалы недоступны"
+        )
+
         if self.time_var.get() not in times:
             self.time_var.set(times[0])
-        ctk.CTkOptionMenu(self.time_frame, variable=self.time_var, values=times,
-                          font=ctk.CTkFont(size=13), height=42, corner_radius=10,
-                          fg_color=FG_ALT, button_color=ACCENT, button_hover_color=ACCENT_HOVER,
-                          text_color=TEXT, dropdown_fg_color=FG).pack(fill="x")
+
+        grid = ctk.CTkFrame(self.time_frame, fg_color="transparent")
+        grid.pack(fill="x")
+        cols = 4
+        for i, t in enumerate(times):
+            selected = self.time_var.get() == t
+            btn = ctk.CTkButton(
+                grid,
+                text=t,
+                width=72,
+                height=36,
+                corner_radius=10,
+                font=ctk.CTkFont(size=12, weight="bold" if selected else "normal"),
+                fg_color=ACCENT if selected else FG_ALT,
+                hover_color=ACCENT_HOVER,
+                text_color="#fff" if selected else TEXT,
+                command=lambda slot=t: self._select_time_slot(slot),
+            )
+            btn.grid(row=i // cols, column=i % cols, padx=4, pady=4, sticky="ew")
+            for c in range(cols):
+                grid.grid_columnconfigure(c, weight=1)
+            self._slot_buttons.append((t, btn))
+        self._refresh_slot_highlight()
+
+    def _select_time_slot(self, slot):
+        self.time_var.set(slot)
+        self._refresh_slot_highlight()
+        self._update_total()
+
+    def _refresh_slot_highlight(self):
+        current = self.time_var.get()
+        for t, btn in self._slot_buttons:
+            selected = t == current
+            btn.configure(
+                fg_color=ACCENT if selected else FG_ALT,
+                text_color="#fff" if selected else TEXT,
+                font=ctk.CTkFont(size=12, weight="bold" if selected else "normal"),
+            )
 
     def _show_calendar(self):
         def on_select(ds):
             self.date_entry.delete(0, "end")
             self.date_entry.insert(0, ds)
-            self._build_time_menu()
+            self._on_schedule_change()
         CalendarPopup(self.date_entry, on_select).show()
 
     def _update_tariff_card(self, card, key, t):
@@ -266,7 +329,7 @@ class BookingPage(BasePage):
             self.selected_branch = branch
             for k, t in TARIFFS.items():
                 self._update_tariff_card(self.tariff_cards[k], k, t)
-            self._update_total()
+            self._on_schedule_change()
 
     def _on_people_changed(self):
         """Обновить отображение и итог при изменении кол-ва людей."""
@@ -345,12 +408,20 @@ class BookingPage(BasePage):
         if tariff == "team" and people < 5:
             messagebox.showwarning("Ошибка", "Минимум 5 участников")
             return
-        time_val = self.time_var.get()
-        if "Нет" in time_val:
-            messagebox.showwarning("Ошибка", "Нет доступных слотов")
+        time_val = self.time_var.get().strip()
+        if not time_val:
+            messagebox.showwarning("Ошибка", "Выберите свободное время")
             return
 
         minutes = self._get_minutes()
+        if not is_slot_available(br["id"], date, time_val, minutes):
+            messagebox.showwarning(
+                "Ошибка",
+                "Это время уже занято на выбранную длительность.\nВыберите другой слот.",
+            )
+            self._on_schedule_change()
+            return
+
         k = max(1.0, minutes / 10.0)
 
         if tariff == "ordinary":
@@ -385,4 +456,4 @@ class BookingPage(BasePage):
             f"Бронирование #{bid}!\n\nТариф: {TARIFFS[tariff]['name']}{pi}{ai}\n"
             f"Филиал: {br['name']}\nДата: {date}\nВремя: {time_val}\n"
             f"Длительность: {self.duration_var.get()}{ex}\nИтого: {total} ₽")
-        self.app.show_page("my_bookings")
+        self.app.show_page("profile")
